@@ -318,11 +318,15 @@
         const data = JSON.parse(text.trim());
         const arr = Array.isArray(data) ? data : (Array.isArray(data.projects) ? data.projects : null);
         if(!arr) throw new Error('malformed JSON');
-        return arr;
+        return withJewelry(arr);
       }catch(e){
         console.warn('projects.json yüklenemedi, fallback kullanılıyor:', e);
-        return FALLBACK_PROJECTS;
+        return withJewelry(FALLBACK_PROJECTS);
       }
+    }
+    function withJewelry(arr){
+      if(arr.some(p=>p.id==='jewelry')) return arr;
+      return arr.concat([{id:'jewelry',title:'Jewelry Collection',tag:'3D Jewelry · Interactive',type:'gas',cover:'media/covers/jewelry.jpg',link:'jewelry.html',linkLabel:'Open Jewelry (E)',description:'Interactive 3D showcase of rings and pendants.'}]);
     }
 
     /* ---------- Helpers ---------- */
@@ -720,7 +724,8 @@
       }
       setBGDimmed(true);
 
-      qvOpen.onclick = ()=> openViewer(p);
+      qvOpen.textContent = p.linkLabel || 'View Project (E)';
+      qvOpen.onclick = ()=> { if(p.link){ location.href=p.link; } else openViewer(p); };
     }
 
     function stopAllMedia(root=document){

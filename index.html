@@ -269,12 +269,14 @@
     // Quick View sırasında BG’yi kısmak için basit fade
     let bgTargetMul = 1.0; // 1 normal, 0.5 yarım gibi
     function setBGDimmed(dim){ bgTargetMul = dim ? 0.5 : 1.0; } // %50’ye çekeriz
+    // Proje görüntüleyici açıkken uzay sesini tamamen kapat
+    function setBGMuted(mute){ bgTargetMul = mute ? 0 : 1.0; }
     function tickBG(dt){
       // arkaplan için yumuşak geçiş
       const cur = audio.bg.volume;
       const desired = (0.5 * audio.master) * (audio.enabled ? 1:0) * bgTargetMul;
       const lerped = cur + (desired - cur) * Math.min(1, dt*6);
-      audio.bg.volume = lerped;
+      audio.bg.volume = (desired===0 && lerped<0.01) ? 0 : lerped;
     }
 
     const mobileGate = document.getElementById('mobileGate');
@@ -532,9 +534,17 @@
         }
       }
     });
+    function stopEngineSounds(){
+      try{ audio.thrust.pause(); audio.reverse.pause(); }catch{}
+    }
+    function releaseKeys(){
+      for(const k in keys) keys[k]=false;
+      stopEngineSounds();
+    }
+    addEventListener('blur',releaseKeys);
     addEventListener('keyup',e=>{
+      if(e.code in keys) keys[e.code]=false;   // modal açıkken bırakılan tuşlar da temizlensin
       if(!controlsEnabled) return;
-      if(e.code in keys) keys[e.code]=false;
 
       if(e.code==='KeyW'){
         // W bırakınca thrust beklemeye al
@@ -696,6 +706,7 @@
 
     function qvOpenFor(pl){
       controlsEnabled=false;
+      releaseKeys();
       const p=pl.userData.project;
       qvTitle.textContent=p.title; qvTag.textContent=p.tag||'';
       qvMedia.style.backgroundImage=`url('${p.cover||''}')`;
@@ -739,6 +750,8 @@
 
    function openViewer(p){
   qvCloseFn();
+  releaseKeys();
+  setBGMuted(true);   // proje açıkken uzay sesi kapalı
   vwTitle.textContent = p.title;
   vwTag.textContent   = p.tag || '';
   vwDesc.textContent  = p.description || '';
@@ -831,6 +844,7 @@
       viewer.classList.remove('show');
       viewer.style.display='none';
       viewer.setAttribute('aria-hidden','true');
+      setBGMuted(false);  // uzay sesini geri getir
       controlsEnabled=true;
     }
     document.getElementById('vwClose').addEventListener('click',closeViewer);

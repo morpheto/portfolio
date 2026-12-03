@@ -151,7 +151,7 @@
         <button id="btnStart" class="btn primary" type="button">Start</button>
       </div>
       <p style="margin:8px 0 0;opacity:.85">
-        <span class="kbd">W/S</span> move · mouse turn · near planet <span class="kbd">E</span> view
+        <span class="kbd">W/S</span> move · mouse steer (center = straight) · <span class="kbd">A/D</span> turn · near planet <span class="kbd">E</span> view
       </p>
     </div>
   </div>
@@ -283,7 +283,7 @@
     const helpBox=document.getElementById('helpBox');
     helpBox.innerHTML = isTouch
       ? '<b>Mobile</b> — This space tour shines on desktop! Try the Basic Portfolio for now.'
-      : '<b>Desktop</b> — Mouse: turn · <b>W/S</b> forward/back · <b>A/D</b> yaw · Near planet: <b>E</b> view · In modal: <b>Q</b> close';
+      : '<b>Desktop</b> — Mouse: steer (center = straight) · <b>W/S</b> forward/back · <b>A/D</b> turn · Near planet: <b>E</b> view · In modal: <b>Q</b> close';
 
     /* ---------- Projeler (kısaltılmış; değişmedi) ---------- */
     const FALLBACK_PROJECTS = [
@@ -500,12 +500,15 @@
 
     /* ---------- Kamera ---------- */
     const camOff=new THREE.Vector3(-20,8.8,0), lookAhead=new THREE.Vector3(8,2,0), camPos=new THREE.Vector3(), lookAt=new THREE.Vector3();
+    // Kamera yalnızca yaw + pitch'i takip eder (roll yok), böylece görüntü yana yatmaz.
+    const camQuat=new THREE.Quaternion(), camEuler=new THREE.Euler(0,0,0,'YZX');
     function updateCamera(dt){
-      const off=camOff.clone().applyQuaternion(ship.quaternion);
+      camEuler.set(0,yaw,pitch*0.6,'YZX'); camQuat.setFromEuler(camEuler);
+      const off=camOff.clone().applyQuaternion(camQuat);
       camPos.copy(ship.position).add(off);
       camera.position.lerp(camPos,1-Math.pow(.0028,dt*60));
-      const la=lookAhead.clone().applyQuaternion(ship.quaternion);
-      lookAt.copy(ship.position).add(la); camera.lookAt(lookAt);
+      const la=lookAhead.clone().applyQuaternion(camQuat);
+      lookAt.copy(ship.position).add(la); camera.up.set(0,1,0); camera.lookAt(lookAt);
     }
     camera.position.copy(ship.position).add(camOff); camera.lookAt(ship.position.clone().add(lookAhead));
 
@@ -543,18 +546,20 @@
       }
     });
 
-    let lastX=null,lastY=null,yawVel=0,pitchVel=0; 
-    const M_SENS_X=.0048, M_SENS_Y=.0042, YAW_D=.90, PITCH_D=.90, MAX_YAW=2.8;
+    // Fare kontrolü: imlecin ekran merkezine göre konumu yönü belirler.
+    // Merkez (ölü bölge) = düz git, sağ/sol = o yöne dön, yukarı/aşağı = burnu kaldır/indir.
+    // Böylece fare ekran kenarına gelse bile dönüş sürer ve fareyi ortaya getirince gemi düzelir.
+    let mouseNX=0, mouseNY=0;
+    const MOUSE_DEAD=.10, MAX_PITCH=.62, MOUSE_YAW_RATE=1.5, KEY_YAW_RATE=1.25, MAX_YAW=1.9;
     addEventListener('mousemove',e=>{
-      if(!controlsEnabled||isTouch) return;
-      if(lastX===null){lastX=e.clientX;lastY=e.clientY;return;}
-      const dx=e.clientX-lastX,dy=e.clientY-lastY; lastX=e.clientX; lastY=e.clientY;
-      yawVel += dx*M_SENS_X; pitchVel += -dy*M_SENS_Y;
+      if(isTouch) return;
+      mouseNX=(e.clientX/innerWidth)*2-1; mouseNY=(e.clientY/innerHeight)*2-1;
     }, {passive:true});
-    addEventListener('mouseleave',()=>{lastX=lastY=null;}); addEventListener('blur',()=>{lastX=lastY=null;});
+    document.addEventListener('mouseleave',()=>{mouseNX=mouseNY=0;}); addEventListener('blur',()=>{mouseNX=mouseNY=0;});
+    function mouseAxis(n){ const a=Math.abs(n); if(a<MOUSE_DEAD) return 0; return Math.sign(n)*Math.pow((a-MOUSE_DEAD)/(1-MOUSE_DEAD),1.5); }
 
     /* ---------- Movement + collisions ---------- */
-    let velF=0,yaw=0,pitch=0,throttle=0,prevThrottle=0,turnKeyVel=0;
+    let velF=0,yaw=0,pitch=0,throttle=0,prevThrottle=0,turnKeyVel=0,yawRateNow=0;
     let inputFwd = 0;
 
     const BOUNDS_R = 230, BOUNDS_SOFT = 200;
@@ -585,14 +590,20 @@
     }
 
     function updateShip(dt){
-      if(!controlsEnabled){ velF*=Math.pow(.94,dt*60); yawVel*=Math.pow(.92,dt*60); pitchVel*=Math.pow(.92,dt*60); updateParticles_player(dt); return; }
+      if(!controlsEnabled){ velF*=Math.pow(.94,dt*60); turnKeyVel*=Math.pow(.92,dt*60); updateParticles_player(dt); return; }
       let fwd=0, turnKey=0;
       if(!isTouch){ if(keys.KeyW)fwd+=1; if(keys.KeyS)fwd-=1; if(keys.KeyD)turnKey-=1; if(keys.KeyA)turnKey+=1; }
       inputFwd = fwd;
 
-      yawVel*=Math.pow(YAW_D,dt*60); pitchVel*=Math.pow(PITCH_D,dt*60); turnKeyVel=THREE.MathUtils.damp(turnKeyVel,turnKey*1.2,6,dt);
-      const yawRate=THREE.MathUtils.clamp((yawVel+turnKeyVel)*3.0,-MAX_YAW,MAX_YAW), pitchRate=THREE.MathUtils.clamp(pitchVel*3.0,-1.6,1.6);
-      yaw+=yawRate*dt; pitch+=pitchRate*dt; pitch=clamp(pitch,-Math.PI/3,Math.PI/3);
+      // Dönüş: fare sağda -> sağa dön (yaw azalır), A -> sola, D -> sağa
+      const mx=isTouch?0:mouseAxis(mouseNX), my=isTouch?0:mouseAxis(mouseNY);
+      turnKeyVel=THREE.MathUtils.damp(turnKeyVel,turnKey*KEY_YAW_RATE,5,dt);
+      const yawRate=THREE.MathUtils.clamp(-mx*MOUSE_YAW_RATE+turnKeyVel,-MAX_YAW,MAX_YAW);
+      yawRateNow=THREE.MathUtils.damp(yawRateNow,yawRate,8,dt);
+      yaw+=yawRateNow*dt;
+      // Eğim: fare yukarıda -> burun yukarı; ortaya gelince yavaşça düzelir
+      pitch=THREE.MathUtils.damp(pitch,-my*MAX_PITCH,3.2,dt);
+      pitch=clamp(pitch,-Math.PI/3,Math.PI/3);
 
       const ACC=26, MAX=26, DRAG_C=.985, DRAG_A=.96, DRAG_B=.90;
       const tTarget=Math.max(0,fwd);
@@ -603,20 +614,21 @@
 
       const dist = ship.position.length();
       if(dist > BOUNDS_SOFT){
-        const toCenter = ship.position.clone().multiplyScalar(-1).normalize();
-        const forward=new THREE.Vector3(1,0,0).applyQuaternion(ship.quaternion);
-        const axis = forward.clone().cross(toCenter).normalize();
-        const ang = Math.min(1.2*dt, forward.angleTo(toCenter));
-        if(isFinite(ang) && axis.lengthSq()>1e-6){
-          ship.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, ang));
-        }
+        // Sınıra yaklaşınca gemiyi yumuşakça merkeze doğru çevir
+        const tc = ship.position.clone().multiplyScalar(-1).normalize();
+        let dYaw = Math.atan2(-tc.z, tc.x) - yaw; dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+        yaw += clamp(dYaw, -1.2*dt, 1.2*dt);
+        const wantPitch = Math.asin(clamp(tc.y,-1,1));
+        pitch += clamp(wantPitch-pitch, -.8*dt, .8*dt);
       }
 
-      const targetRoll=-(yawVel+turnKeyVel)*0.25;
-      ship.rotation.set(pitch,yaw,THREE.MathUtils.damp(ship.rotation.z,targetRoll,8,dt));
+      // Yön sırası YZX: önce yaw (Y), sonra eğim (Z, burun yukarı/aşağı), en son yatış (X, yalnızca görsel)
+      const targetRoll=clamp(-yawRateNow*0.28,-.5,.5);
+      ship.rotation.order='YZX';
+      ship.rotation.set(THREE.MathUtils.damp(ship.rotation.x,targetRoll,8,dt),yaw,pitch);
       const forward=new THREE.Vector3(1,0,0).applyQuaternion(ship.quaternion);
       ship.position.addScaledVector(forward,velF*dt);
-      ship.position.y += Math.sin(pitch)*velF*.75*dt; ship.position.y=clamp(ship.position.y,-70,70);
+      ship.position.y=clamp(ship.position.y,-70,70);
 
       const speedAbs=Math.abs(velF);
       const rate=Math.floor(6+14*clamp(throttle+speedAbs/20,0,1.5));

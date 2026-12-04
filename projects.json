@@ -129,5 +129,19 @@
     "images": ["media/project9/img1.jpg", "media/project9/img2.jpg", "media/project9/img3.jpg", "media/project9/img4.jpg", "media/project9/img5.jpg", "media/project9/img6.jpg"],
     "description": "An AI-driven visualizer project for the Punkart YouTube channel's 'Buzz' track, created in collaboration with Barış Yardımcı. The workflow involved transforming a provided image into a dynamic, music-synced animation using AI generation, motion design, and custom editing.",
     "tools": ["Kling", "Higgsfield", "Adobe Photoshop", "Adobe Premiere Pro"]
+  },
+  {
+    "id": "p10",
+    "title": "Void Symbiote",
+    "tag": "3D / Animation · Creature FX",
+    "type": "rocky",
+    "cover": "media/covers/p10.jpg",
+    "video": "media/project10/video.mp4",
+    "images": ["media/project10/img1.jpg", "media/project10/img2.jpg", "media/project10/img3.jpg"],
+    "description": "A short 3D animated sequence: a black, thorny symbiote creature crawls out of a character's mouth and spreads across the face, leaving patches of liquid silver metal behind. Built around a close-up, moving camera and teal-orange cinematic lighting.",
+    "tools": [
+      "Blender"
+    ]
   }
+
 ]
